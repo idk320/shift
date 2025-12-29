@@ -1,0 +1,374 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Shifts — Admin</title>
+  <link rel="stylesheet" href="./app.css"/>
+</head>
+<body>
+  <div class="container">
+    <div class="shell">
+      <aside class="nav">
+        <div class="brand">
+          <div class="badge">S</div>
+          <div>
+            <h1>Shifts</h1>
+            <p id="who">Loading…</p>
+          </div>
+        </div>
+
+        <a href="/admin.html">🛠️ Admin</a>
+        <a href="#logins">👥 Staff logins</a>
+        <a href="#create">➕ Create login</a>
+        <a href="#delete">🗑️ Delete shifts</a>
+        <a href="#policy">⏱️ Time off policy</a>
+        <a href="#requests">🧾 Requests</a>
+
+        <div class="small">Account</div>
+        <a href="#" id="logout">↩️ Sign out</a>
+      </aside>
+
+      <main class="main">
+        <div class="commandbar">
+          <div class="title">
+            <h2>Admin</h2>
+            <p class="footer-note">Manage staff logins (enable/disable/delete) and delete shifts.</p>
+          </div>
+          <div class="cmd-actions">
+            <button class="btn" id="refreshAll">Refresh</button>
+          </div>
+        </div>
+
+        <div class="content">
+
+          <section class="card" id="logins">
+            <h3>Staff logins</h3>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn" id="refreshLogins">Refresh</button>
+              <span class="footer-note">Passwords cannot be viewed (they are hashed).</span>
+            </div>
+
+            <table class="table" style="margin-top:10px;">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="loginRows">
+                <tr><td colspan="5" class="footer-note">Loading…</td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="card" id="create" style="margin-top:12px;">
+            <h3>Create login</h3>
+
+            <label>Email</label>
+            <input id="uEmail" type="email" placeholder="staff@company.com"/>
+
+            <label>Password</label>
+            <input id="uPass" type="password" placeholder="At least 8 characters"/>
+
+            <label>Role</label>
+            <select id="uRole">
+              <option value="staff">Staff</option>
+              <option value="admin">Admin</option>
+            </select>
+
+            <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
+              <button class="btn primary" id="createUser">Create</button>
+              <span id="uMsg" class="footer-note"></span>
+            </div>
+          </section>
+
+          <section class="card" id="delete" style="margin-top:12px;">
+            <h3>Delete shifts (pick a user + week)</h3>
+
+            <label>User</label>
+            <select id="shiftUser"></select>
+
+            <div style="display:flex;gap:10px;margin-top:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn" id="prevWeek">← Previous week</button>
+              <button class="btn" id="nextWeek">Next week →</button>
+              <span class="footer-note" id="range">—</span>
+            </div>
+
+            <table class="table" style="margin-top:10px;">
+              <thead>
+                <tr>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Title</th>
+                  <th>Delete</th>
+                </tr>
+              </thead>
+              <tbody id="shiftRows">
+                <tr><td colspan="4" class="footer-note">Loading…</td></tr>
+              </tbody>
+            </table>
+
+            <p class="footer-note">Note: Creating/moving shifts is disabled in this version (admin can only delete).</p>
+          </section>
+
+          <section class="card" id="policy" style="margin-top:12px;">
+            <h3>Time off policy</h3>
+            <div class="row">
+              <div class="card">
+                <h3>Caps (max hours)</h3>
+                <label>Holiday cap</label>
+                <input id="capHoliday" type="number" step="0.5" min="0"/>
+                <label>Sick cap</label>
+                <input id="capSick" type="number" step="0.5" min="0"/>
+                <label>Family emergency cap</label>
+                <input id="capFamily" type="number" step="0.5" min="0"/>
+              </div>
+
+              <div class="card">
+                <h3>Accrual (earned per hour worked)</h3>
+                <label>Holiday per work hour</label>
+                <input id="accHoliday" type="number" step="0.0001" min="0"/>
+                <label>Sick per work hour</label>
+                <input id="accSick" type="number" step="0.0001" min="0"/>
+                <label>Family per work hour</label>
+                <input id="accFamily" type="number" step="0.0001" min="0"/>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
+              <button class="btn primary" id="savePolicy">Save</button>
+              <span id="pMsg" class="footer-note"></span>
+            </div>
+          </section>
+
+          <section class="card" id="requests" style="margin-top:12px;">
+            <h3>Time off requests</h3>
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Staff</th>
+                  <th>Type</th>
+                  <th>Dates</th>
+                  <th>Hours</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="reqRows">
+                <tr><td colspan="6" class="footer-note">Loading…</td></tr>
+              </tbody>
+            </table>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+<script type="module">
+  import { qs, api, mondayOf, toYmd, pillStatus } from "./app.js";
+
+  let weekStart = mondayOf(new Date());
+
+  function addDays(d, n){ const x = new Date(d); x.setDate(x.getDate()+n); return x; }
+  function setRangeLabel(){
+    const start = new Date(weekStart);
+    const end = addDays(weekStart, 6);
+    qs("#range").textContent =
+      `${start.toLocaleDateString(undefined,{month:"short",day:"2-digit"})} – ${end.toLocaleDateString(undefined,{month:"short",day:"2-digit"})}`;
+  }
+
+  async function loadMe(){
+    const me = await api("/api/me");
+    qs("#who").textContent = me.email + " • admin";
+    if (me.role !== "admin") window.location.href = "/staff.html";
+  }
+
+  async function loadUsersDropdown(){
+    const users = await api("/api/admin/users");
+    qs("#shiftUser").innerHTML = users.map(u => `<option value="${u.id}">${u.email} (${u.role})</option>`).join("");
+  }
+
+  async function loadLoginDetails(){
+    const rows = await api("/api/admin/users/details");
+    const tb = qs("#loginRows");
+
+    tb.innerHTML = rows.length ? rows.map(u => `
+      <tr>
+        <td>${u.email}</td>
+        <td>${u.role}</td>
+        <td>${u.is_active ? `<span class="pill ok">Active</span>` : `<span class="pill danger">Disabled</span>`}</td>
+        <td>${new Date(u.created_at).toLocaleString()}</td>
+        <td style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn" data-toggle="${u.id}" data-active="${u.is_active ? 1 : 0}">
+            ${u.is_active ? "Disable" : "Enable"}
+          </button>
+          <button class="btn danger" data-delete-user="${u.id}">Delete</button>
+        </td>
+      </tr>
+    `).join("") : `<tr><td colspan="5" class="footer-note">No users.</td></tr>`;
+
+    tb.querySelectorAll("button[data-toggle]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-toggle");
+        const active = Number(btn.getAttribute("data-active")) === 1;
+        const next = active ? 0 : 1;
+        if (!confirm(`${next ? "Enable" : "Disable"} this user?`)) return;
+        try{
+          await api(`/api/admin/users/${id}/status`, { method:"PATCH", body:{ is_active: next } });
+          await loadLoginDetails();
+          await loadUsersDropdown();
+        }catch(e){ alert(e.message); }
+      });
+    });
+
+    tb.querySelectorAll("button[data-delete-user]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-delete-user");
+        if (!confirm("Delete this user AND all their shifts/time-off? This cannot be undone.")) return;
+        try{
+          await api(`/api/admin/users/${id}`, { method:"DELETE" });
+          await loadLoginDetails();
+          await loadUsersDropdown();
+        }catch(e){ alert(e.message); }
+      });
+    });
+  }
+
+  async function loadShiftDeletes(){
+    setRangeLabel();
+    const ws = toYmd(weekStart);
+    const userId = Number(qs("#shiftUser").value);
+    const shifts = await api(`/api/admin/shifts?user_id=${encodeURIComponent(userId)}&weekStart=${encodeURIComponent(ws)}`);
+
+    const tb = qs("#shiftRows");
+    tb.innerHTML = shifts.length ? shifts.map(s => `
+      <tr>
+        <td>${new Date(s.start).toLocaleString()}</td>
+        <td>${new Date(s.end).toLocaleString()}</td>
+        <td>${s.title || "Shift"}</td>
+        <td><button class="btn danger" data-del="${s.id}">Delete</button></td>
+      </tr>
+    `).join("") : `<tr><td colspan="4" class="footer-note">No shifts this week.</td></tr>`;
+
+    tb.querySelectorAll("button[data-del]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-del");
+        if (!confirm("Delete this shift?")) return;
+        try{
+          await api(`/api/admin/shifts/${id}`, { method:"DELETE" });
+          await loadShiftDeletes();
+        }catch(e){
+          alert(e.message);
+        }
+      });
+    });
+  }
+
+  async function loadPolicy(){
+    const p = await api("/api/timeoff/policy");
+    qs("#capHoliday").value = p.holiday_cap_hours;
+    qs("#capSick").value = p.sick_cap_hours;
+    qs("#capFamily").value = p.family_cap_hours;
+    qs("#accHoliday").value = p.holiday_accrual_per_work_hour;
+    qs("#accSick").value = p.sick_accrual_per_work_hour;
+    qs("#accFamily").value = p.family_accrual_per_work_hour;
+  }
+
+  async function loadRequests(){
+    const rows = await api("/api/admin/timeoff");
+    const tb = qs("#reqRows");
+    tb.innerHTML = rows.length ? rows.map(r => `
+      <tr>
+        <td>${r.email}</td>
+        <td>${r.type.replaceAll("_"," ")}</td>
+        <td>${r.start_date} → ${r.end_date}</td>
+        <td>${r.hours_requested}</td>
+        <td>${pillStatus(r.status)}</td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" data-act="approved" data-id="${r.id}">Approve</button>
+          <button class="btn danger" data-act="denied" data-id="${r.id}">Deny</button>
+        </td>
+      </tr>
+    `).join("") : `<tr><td colspan="6" class="footer-note">No requests.</td></tr>`;
+
+    tb.querySelectorAll("button[data-id]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-id");
+        const status = btn.getAttribute("data-act");
+        await api(`/api/admin/timeoff/${id}`, { method:"POST", body:{ status } });
+        await loadRequests();
+      });
+    });
+  }
+
+  qs("#prevWeek").addEventListener("click", async () => { weekStart.setDate(weekStart.getDate()-7); await loadShiftDeletes(); });
+  qs("#nextWeek").addEventListener("click", async () => { weekStart.setDate(weekStart.getDate()+7); await loadShiftDeletes(); });
+  qs("#shiftUser").addEventListener("change", loadShiftDeletes);
+
+  qs("#refreshLogins").addEventListener("click", loadLoginDetails);
+  qs("#refreshAll").addEventListener("click", async () => {
+    await loadLoginDetails();
+    await loadUsersDropdown();
+    await loadShiftDeletes();
+    await loadPolicy();
+    await loadRequests();
+  });
+
+  qs("#savePolicy").addEventListener("click", async () => {
+    qs("#pMsg").textContent = "";
+    try{
+      await api("/api/admin/timeoff/policy", {
+        method:"POST",
+        body:{
+          holiday_cap_hours: Number(qs("#capHoliday").value),
+          sick_cap_hours: Number(qs("#capSick").value),
+          family_cap_hours: Number(qs("#capFamily").value),
+          holiday_accrual_per_work_hour: Number(qs("#accHoliday").value),
+          sick_accrual_per_work_hour: Number(qs("#accSick").value),
+          family_accrual_per_work_hour: Number(qs("#accFamily").value)
+        }
+      });
+      qs("#pMsg").textContent = "Saved";
+    }catch(e){ qs("#pMsg").textContent = e.message; }
+  });
+
+  qs("#logout").addEventListener("click", async (e) => {
+    e.preventDefault();
+    await api("/api/auth/logout", { method:"POST" });
+    window.location.href = "/login.html";
+  });
+
+  qs("#createUser").addEventListener("click", async () => {
+    qs("#uMsg").textContent = "";
+    try{
+      await api("/api/admin/users", {
+        method:"POST",
+        body:{
+          email: qs("#uEmail").value.trim(),
+          password: qs("#uPass").value,
+          role: qs("#uRole").value
+        }
+      });
+      qs("#uMsg").textContent = "Created";
+      qs("#uEmail").value = "";
+      qs("#uPass").value = "";
+      await loadLoginDetails();
+      await loadUsersDropdown();
+    }catch(e){
+      qs("#uMsg").textContent = e.message;
+    }
+  });
+
+  await loadMe();
+  await loadUsersDropdown();
+  await loadLoginDetails();
+  await loadShiftDeletes();
+  await loadPolicy();
+  await loadRequests();
+</script>
+</body>
+</html>

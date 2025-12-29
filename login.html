@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Shifts — Sign in</title>
+  <link rel="stylesheet" href="./app.css"/>
+</head>
+<body>
+  <div class="container">
+    <div class="login-wrap">
+      <div class="login-card">
+        <div class="login-top">
+          <h2>Shifts</h2>
+          <p>Sign in with your staff email and password.</p>
+        </div>
+        <div class="login-body">
+          <label>Email</label>
+          <input id="email" type="email" placeholder="name@company.com" autocomplete="username"/>
+          <label>Password</label>
+          <input id="password" type="password" placeholder="••••••••" autocomplete="current-password"/>
+          <div class="login-actions">
+            <button class="btn primary" id="loginBtn">Sign in</button>
+            <span id="msg" class="footer-note"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+  import { qs, api } from "./app.js";
+  qs("#loginBtn").addEventListener("click", async () => {
+    qs("#msg").textContent = "";
+    try{
+      const me = await api("/api/auth/login", {
+        method:"POST",
+        body:{ email: qs("#email").value.trim(), password: qs("#password").value }
+      });
+      window.location.href = me.role === "admin" ? "/admin.html" : "/staff.html";
+    }catch(e){
+      qs("#msg").textContent = e.message;
+    }
+  });
+</script>
+</body>
+</html>

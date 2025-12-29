@@ -1,0 +1,314 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Shifts — Staff</title>
+  <link rel="stylesheet" href="./app.css"/>
+</head>
+<body>
+  <div class="container">
+    <div class="shell">
+      <aside class="nav">
+        <div class="brand">
+          <div class="badge">S</div>
+          <div>
+            <h1>Shifts</h1>
+            <p id="who">Loading…</p>
+          </div>
+        </div>
+
+        <a href="/staff.html">📅 Schedule</a>
+        <a href="#timeoff">🏖️ Time off</a>
+
+        <div class="small">Account</div>
+        <a href="#" id="logout">↩️ Sign out</a>
+      </aside>
+
+      <main class="main">
+        <div class="commandbar">
+          <div class="title">
+            <h2>Schedule</h2>
+            <p id="range">—</p>
+          </div>
+          <div class="cmd-actions">
+            <button class="btn" id="prevWeek">← Previous</button>
+            <button class="btn" id="nextWeek">Next →</button>
+          </div>
+        </div>
+
+        <div class="content">
+          <div class="row">
+            <section class="card">
+              <h3>Today</h3>
+              <div id="todayCard" class="footer-note">Loading…</div>
+            </section>
+
+            <section class="card">
+              <h3>Time off balances</h3>
+              <div id="balances" class="footer-note">Loading…</div>
+            </section>
+          </div>
+
+          <section class="card" style="margin-top:12px;">
+            <h3>This week (24h timeline)</h3>
+
+            <div class="timegrid-wrap" style="margin-top:10px;">
+              <div class="timegrid-header" id="tgHeader"></div>
+              <div class="timegrid-scroll">
+                <div class="timegrid-body" id="tgBody"></div>
+              </div>
+            </div>
+
+            <p class="footer-note">Scroll to see the full day (00:00–24:00).</p>
+          </section>
+
+          <div class="row" style="margin-top:12px;">
+            <section class="card" id="timeoff">
+              <h3>Request time off (hours)</h3>
+
+              <label>Type</label>
+              <select id="toType">
+                <option value="holiday">Holiday</option>
+                <option value="sick">Sick</option>
+                <option value="family_emergency">Family emergency</option>
+              </select>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div>
+                  <label>Start date</label>
+                  <input id="toStart" type="date"/>
+                </div>
+                <div>
+                  <label>End date</label>
+                  <input id="toEnd" type="date"/>
+                </div>
+              </div>
+
+              <label>Hours requested</label>
+              <input id="toHours" type="number" step="0.25" min="0.25" placeholder="e.g., 8"/>
+
+              <label>Reason (optional)</label>
+              <textarea id="toReason" rows="3" placeholder="Optional notes…"></textarea>
+
+              <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
+                <button class="btn primary" id="submitTo">Submit</button>
+                <span id="toMsg" class="footer-note"></span>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3>My time off requests</h3>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Dates</th>
+                    <th>Hours</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="toRows">
+                  <tr><td colspan="4" class="footer-note">Loading…</td></tr>
+                </tbody>
+              </table>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+<script type="module">
+  import { qs, api, fmtLocal, mondayOf, toYmd, pillStatus } from "./app.js";
+
+  let weekStart = mondayOf(new Date());
+  const dayNames = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const PX_PER_HOUR = 60;
+  const START_HOUR = 0;
+  const END_HOUR = 24;
+
+  function addDays(d, n){ const x = new Date(d); x.setDate(x.getDate()+n); return x; }
+  function setRangeLabel(){
+    const start = new Date(weekStart);
+    const end = addDays(weekStart, 6);
+    qs("#range").textContent =
+      `${start.toLocaleDateString(undefined,{month:"short",day:"2-digit"})} – ${end.toLocaleDateString(undefined,{month:"short",day:"2-digit"})}`;
+  }
+  function minutesSinceMidnight(d){ return d.getHours()*60 + d.getMinutes(); }
+
+  function buildTimeGrid(){
+    const header = qs("#tgHeader");
+    const body = qs("#tgBody");
+    header.innerHTML = "";
+    body.innerHTML = "";
+
+    const corner = document.createElement("div");
+    corner.className = "corner";
+    corner.textContent = "Time";
+    header.appendChild(corner);
+
+    for(let i=0;i<7;i++){
+      const d = addDays(weekStart, i);
+      const cell = document.createElement("div");
+      cell.className = "day";
+      cell.innerHTML = `
+        <div class="dow">${dayNames[i]}</div>
+        <div class="date">${d.toLocaleDateString(undefined,{month:"short",day:"2-digit"})}</div>
+      `;
+      header.appendChild(cell);
+    }
+
+    const times = document.createElement("div");
+    times.className = "timegrid-times";
+    for(let h=START_HOUR; h<END_HOUR; h++){
+      const t = document.createElement("div");
+      t.className = "t";
+      t.textContent = `${String(h).padStart(2,"0")}:00`;
+      times.appendChild(t);
+    }
+    body.appendChild(times);
+
+    for(let i=0;i<7;i++){
+      const col = document.createElement("div");
+      col.className = "timegrid-col";
+      col.dataset.dayIndex = String(i);
+      col.style.gridColumn = String(i+2);
+      for(let h=START_HOUR; h<END_HOUR; h++){
+        const slot = document.createElement("div");
+        slot.className = "slot";
+        col.appendChild(slot);
+      }
+      body.appendChild(col);
+    }
+  }
+
+  function renderShifts(shifts){
+    document.querySelectorAll(".shiftblock-grid").forEach(n => n.remove());
+
+    for(const s of shifts){
+      const start = new Date(s.start);
+      const end = new Date(s.end);
+
+      const startYmd = toYmd(start);
+      let dayIndex = -1;
+      for(let i=0;i<7;i++){
+        if (toYmd(addDays(weekStart, i)) === startYmd){ dayIndex = i; break; }
+      }
+      if(dayIndex === -1) continue;
+
+      const col = document.querySelector(`.timegrid-col[data-day-index="${dayIndex}"]`);
+      if(!col) continue;
+
+      const topMin = minutesSinceMidnight(start);
+      const botMin = minutesSinceMidnight(end);
+      const durationMin = Math.max(0, botMin - topMin);
+      if(durationMin <= 0) continue;
+
+      const topPx = (topMin/60) * PX_PER_HOUR;
+      const heightPx = (durationMin/60) * PX_PER_HOUR;
+
+      const block = document.createElement("div");
+      block.className = "shiftblock-grid";
+      block.style.top = `${topPx + 6}px`;
+      block.style.height = `${Math.max(34, heightPx - 10)}px`;
+      block.innerHTML = `
+        <div class="time">${fmtLocal(s.start)} → ${fmtLocal(s.end)}</div>
+        <div class="meta">${(s.title||"Shift")}${s.location ? " • " + s.location : ""}</div>
+        ${s.notes ? `<div class="notes">📝 ${s.notes}</div>` : ""}
+      `;
+      col.appendChild(block);
+    }
+
+    document.querySelector(".timegrid-scroll").scrollTop = 8 * PX_PER_HOUR;
+  }
+
+  async function loadMe(){
+    const me = await api("/api/me");
+    qs("#who").textContent = me.email;
+  }
+
+  async function loadToday(){
+    const today = toYmd(new Date());
+    const s = await api(`/api/shifts/today?date=${encodeURIComponent(today)}`);
+    qs("#todayCard").innerHTML = s ? `
+      <div class="kv"><span>Start</span><b>${fmtLocal(s.start)}</b></div>
+      <div class="kv"><span>End</span><b>${fmtLocal(s.end)}</b></div>
+      <div class="kv"><span>Role</span><b>${s.title || "Shift"}</b></div>
+      <div class="kv"><span>Location</span><b>${s.location || "—"}</b></div>
+    ` : `<span class="pill warn">No shift today</span>`;
+  }
+
+  async function loadWeek(){
+    setRangeLabel();
+    buildTimeGrid();
+    const ws = toYmd(weekStart);
+    const shifts = await api(`/api/shifts/week?weekStart=${encodeURIComponent(ws)}`);
+    renderShifts(shifts);
+  }
+
+  async function loadBalances(){
+    const rows = await api("/api/timeoff/balances");
+    qs("#balances").innerHTML = rows.map(r => `
+      <div class="kv"><span>${r.type.replaceAll("_"," ")}</span><b>${r.available_hours}h</b></div>
+      <div class="footer-note">Used ${r.used_hours}h • Cap ${r.cap_hours}h</div>
+    `).join("<div style='height:10px'></div>");
+  }
+
+  async function loadTimeOff(){
+    const rows = await api("/api/timeoff");
+    const tb = qs("#toRows");
+    tb.innerHTML = rows.length ? rows.map(r => `
+      <tr>
+        <td>${r.type.replaceAll("_"," ")}</td>
+        <td>${r.start_date} → ${r.end_date}</td>
+        <td>${r.hours_requested}</td>
+        <td>${pillStatus(r.status)}</td>
+      </tr>
+    `).join("") : `<tr><td colspan="4" class="footer-note">No requests yet.</td></tr>`;
+  }
+
+  qs("#prevWeek").addEventListener("click", async () => { weekStart.setDate(weekStart.getDate()-7); await loadWeek(); });
+  qs("#nextWeek").addEventListener("click", async () => { weekStart.setDate(weekStart.getDate()+7); await loadWeek(); });
+
+  qs("#submitTo").addEventListener("click", async () => {
+    qs("#toMsg").textContent = "";
+    try{
+      await api("/api/timeoff", {
+        method:"POST",
+        body:{
+          type: qs("#toType").value,
+          start_date: qs("#toStart").value,
+          end_date: qs("#toEnd").value,
+          hours_requested: Number(qs("#toHours").value),
+          reason: qs("#toReason").value.trim()
+        }
+      });
+      qs("#toMsg").textContent = "Submitted";
+      qs("#toReason").value = "";
+      await loadTimeOff();
+      await loadBalances();
+    }catch(e){
+      qs("#toMsg").textContent = e.message;
+    }
+  });
+
+  qs("#logout").addEventListener("click", async (e) => {
+    e.preventDefault();
+    await api("/api/auth/logout", { method:"POST" });
+    window.location.href = "/login.html";
+  });
+
+  const todayYmd = toYmd(new Date());
+  qs("#toStart").value = todayYmd;
+  qs("#toEnd").value = todayYmd;
+  qs("#toHours").value = 8;
+
+  await loadMe();
+  await loadToday();
+  await loadWeek();
+  await loadBalances();
+  await loadTimeOff();
+</script>
+</body>
+</html>
